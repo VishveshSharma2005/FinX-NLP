@@ -31,6 +31,7 @@ export type ChatMeta = {
   version: number;
   title: string;
   confidence: number;
+  threshold?: number;
   considered: number;
   provider: string;
   model: string;

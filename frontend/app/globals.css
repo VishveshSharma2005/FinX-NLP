@@ -1,45 +1,29 @@
 /*
- * Plain CSS, no build step.
+ * FinX visual identity: old-money finance, not startup.
  *
- * This started on Tailwind v4, whose native Windows scanner binary refused to
- * match its own PostCSS plugin and left the page returning 500 with no route
- * to a fix that did not involve the toolchain. For a one-screen interface the
- * framework was buying very little, and a demo that cannot start because of a
- * CSS compiler is a worse trade than writing eighty lines by hand.
+ * Plain CSS with no build step. Tailwind v4's native Windows scanner refused to
+ * match its own PostCSS plugin here and left every page returning 500, so the
+ * whole class of toolchain failure is kept out of the demo path.
+ *
+ * Ivory ground, forest-green ink, brass rules. Oxblood is reserved for genuine
+ * risk -- a conflicting clause or a no-source answer -- and is never used for
+ * decoration, so that seeing red always means something.
  */
 
 :root {
-  --bg: #fbfbfa;
-  --fg: #16161a;
-  --muted: #6b6b76;
-  --line: #e2e2dd;
-  --panel: #ffffff;
-  --accent: #16161a;
-  --accent-fg: #ffffff;
-  --warn-bg: #fff8e6;
-  --warn-line: #e8c96a;
-  --err-bg: #fdecec;
-  --err-line: #e2a0a0;
-  --doc: #1f5f4a;
-  --rbi: #6b3fa0;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #101013;
-    --fg: #ededf0;
-    --muted: #9a9aa5;
-    --line: #2a2a31;
-    --panel: #17171c;
-    --accent: #ededf0;
-    --accent-fg: #101013;
-    --warn-bg: #2b2413;
-    --warn-line: #6b5a23;
-    --err-bg: #2c1618;
-    --err-line: #7a3b3f;
-    --doc: #6ed3ac;
-    --rbi: #c0a2f0;
-  }
+  --ivory: #faf6ed;
+  --paper: #fffdf8;
+  --forest: #16332a;
+  --ink: #22231e;
+  --body: #45463f;
+  --brass: #a07c33;
+  --brass-soft: #d8c9a3;
+  --oxblood: #7a2e38;
+  --oxblood-wash: #f6e9e9;
+  --brass-wash: #f7f0df;
+  --rule: #e4dcc8;
+  --serif: Georgia, "Times New Roman", "Nimbus Roman", serif;
+  --sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 }
 
 * {
@@ -48,38 +32,109 @@
 
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--fg);
-  font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--ivory);
+  color: var(--body);
+  font: 15px/1.6 var(--sans);
   -webkit-font-smoothing: antialiased;
 }
 
-.wrap {
-  max-width: 1040px;
+h1,
+h2,
+h3,
+h4,
+.serif {
+  font-family: var(--serif);
+  color: var(--forest);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* --- Masthead and navigation ------------------------------------------- */
+
+.masthead {
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.masthead-inner {
+  max-width: 1080px;
   margin: 0 auto;
-  padding: 32px 20px 64px;
+  padding: 18px 24px 0;
+}
+
+.wordmark {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.wordmark h1 {
+  margin: 0;
+  font-size: 26px;
+  letter-spacing: 0.02em;
+}
+
+.wordmark .tagline {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 13px;
+  color: var(--brass);
+}
+
+nav {
+  display: flex;
+  gap: 28px;
+  margin-top: 14px;
+}
+
+nav button {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 8px 2px 10px;
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 15px;
+  color: var(--body);
+  cursor: pointer;
+}
+
+nav button:hover {
+  color: var(--forest);
+}
+
+nav button[aria-current="page"] {
+  color: var(--forest);
+  border-bottom-color: var(--brass);
+}
+
+/* --- Layout ------------------------------------------------------------- */
+
+.wrap {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 26px 24px 72px;
   display: flex;
   flex-direction: column;
   gap: 20px;
 }
 
-h1 {
-  margin: 0;
-  font-size: 24px;
-  letter-spacing: -0.02em;
-}
-
-.sub {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 14px;
-}
-
 .panel {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 16px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 20px 22px;
+}
+
+.panel > h2,
+.panel > h3 {
+  margin: 0 0 14px;
+  font-size: 15px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--rule);
 }
 
 .row {
@@ -89,16 +144,31 @@ h1 {
   align-items: center;
 }
 
-button {
-  font: inherit;
+.sub {
+  margin: 0;
+  color: var(--body);
   font-size: 14px;
-  font-weight: 500;
-  border: 0;
-  border-radius: 8px;
-  padding: 9px 16px;
-  background: var(--accent);
-  color: var(--accent-fg);
+}
+
+.muted {
+  color: #6f7066;
+  font-size: 12.5px;
+}
+
+/* --- Controls ----------------------------------------------------------- */
+
+button {
+  font: 500 14px var(--sans);
+  border: 1px solid var(--forest);
+  border-radius: 2px;
+  padding: 10px 18px;
+  background: var(--forest);
+  color: var(--ivory);
   cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: #1d4335;
 }
 
 button:disabled {
@@ -108,45 +178,98 @@ button:disabled {
 
 button.ghost {
   background: transparent;
-  color: var(--fg);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 6px 12px;
+  color: var(--forest);
+  border: 1px solid var(--brass-soft);
+  border-radius: 2px;
+  padding: 7px 13px;
   font-size: 13px;
   font-weight: 400;
   text-align: left;
 }
 
-input[type="text"] {
-  font: inherit;
-  font-size: 14px;
-  flex: 1;
-  min-width: 240px;
-  padding: 9px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--fg);
+button.ghost:hover:not(:disabled) {
+  background: var(--brass-wash);
+}
+
+input[type="text"],
+input[type="number"],
+.ask-input {
+  font: 15px var(--sans);
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  padding: 11px 13px;
+  border: 1px solid var(--brass-soft);
+  border-radius: 2px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+input:focus {
+  outline: 2px solid var(--brass);
+  outline-offset: 0;
+}
+
+form.row {
+  flex-wrap: nowrap;
 }
 
 .hidden {
   display: none;
 }
 
+/* --- Document status strip ---------------------------------------------- */
+
+.docline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 14px;
+  font-size: 13.5px;
+}
+
+.docline .name {
+  font-family: var(--serif);
+  font-size: 16px;
+  color: var(--forest);
+}
+
+.pill {
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid var(--brass-soft);
+  color: var(--brass);
+  border-radius: 2px;
+  padding: 2px 7px;
+}
+
+/* --- A question and its answer ------------------------------------------ */
+
+.q {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 17px;
+  color: var(--forest);
+}
+
 .meta {
-  color: var(--muted);
+  margin: 5px 0 0;
+  color: #6f7066;
   font-size: 12px;
-  margin: 4px 0 0;
+  letter-spacing: 0.02em;
 }
 
 .answer-grid {
   display: grid;
-  gap: 18px;
-  grid-template-columns: 1fr 320px;
-  margin-top: 12px;
+  gap: 24px;
+  grid-template-columns: 1fr 330px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
 }
 
-@media (max-width: 800px) {
+@media (max-width: 860px) {
   .answer-grid {
     grid-template-columns: 1fr;
   }
@@ -154,156 +277,259 @@ input[type="text"] {
 
 .answer {
   white-space: pre-wrap;
-  font-size: 14px;
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--ink);
 }
 
-.sources h3 {
-  margin: 0 0 8px;
-  font-size: 12px;
+.zone-label {
+  margin: 0 0 10px;
+  font-family: var(--serif);
+  font-size: 11.5px;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
+  letter-spacing: 0.12em;
+  color: var(--brass);
 }
+
+/* --- Sources ------------------------------------------------------------ */
 
 .cite {
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--doc);
-  border-radius: 6px;
-  padding: 8px 10px;
-  margin-bottom: 8px;
-  font-size: 12px;
+  border-left: 2px solid var(--forest);
+  padding: 7px 0 7px 11px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
 }
 
 .cite.rbi {
-  border-left-color: var(--rbi);
+  border-left-color: var(--brass);
 }
 
 .cite b {
   display: block;
+  font-family: var(--serif);
+  font-weight: 600;
+  color: var(--forest);
+  font-size: 13px;
 }
 
 .cite .where {
-  color: var(--muted);
+  color: #6f7066;
 }
 
 .cite details {
-  margin-top: 4px;
+  margin-top: 5px;
 }
 
 .cite summary {
   cursor: pointer;
-  color: var(--muted);
+  color: var(--brass);
 }
 
 .cite p {
   margin: 6px 0 0;
   white-space: pre-wrap;
+  color: var(--body);
 }
 
 .cite a {
-  color: inherit;
+  color: var(--brass);
   display: inline-block;
-  margin-top: 6px;
+  margin-top: 5px;
 }
 
-.note {
-  border-radius: 6px;
-  padding: 8px 10px;
+.badge {
+  display: inline-block;
+  font-size: 10.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  border-radius: 2px;
+  padding: 1px 6px;
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+.badge.risk {
+  background: var(--oxblood-wash);
+  color: var(--oxblood);
+  border: 1px solid #e0bfc3;
+}
+
+.badge.review {
+  background: var(--brass-wash);
+  color: var(--brass);
+  border: 1px solid var(--brass-soft);
+}
+
+/* --- Notices ------------------------------------------------------------ */
+
+.note,
+.coverage {
+  border-left: 3px solid var(--brass);
+  background: var(--brass-wash);
+  padding: 9px 12px;
+  margin: 0 0 14px;
   font-size: 13px;
-  margin-top: 12px;
-  background: var(--warn-bg);
-  border: 1px solid var(--warn-line);
+  color: var(--ink);
 }
 
 .error {
-  background: var(--err-bg);
-  border: 1px solid var(--err-line);
-  border-radius: 6px;
-  padding: 8px 10px;
-  font-size: 13px;
+  border-left: 3px solid var(--oxblood);
+  background: var(--oxblood-wash);
+  padding: 9px 12px;
   margin-top: 12px;
+  font-size: 13.5px;
+  color: var(--oxblood);
 }
 
 details.warnings {
-  margin-top: 12px;
+  margin-top: 14px;
   font-size: 13px;
 }
 
 details.warnings summary {
   cursor: pointer;
-  color: var(--muted);
+  color: var(--brass);
 }
 
 details.warnings ul {
   margin: 8px 0 0;
   padding-left: 20px;
-  color: var(--muted);
+  color: #6f7066;
 }
 
 .suggestions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  margin-top: 14px;
 }
 
-.q {
-  margin: 0;
-  font-weight: 600;
-  font-size: 14px;
-}
+/* --- The fallback: unmistakably not a cited answer ----------------------- */
 
-/* Fallback: unmistakably not a cited answer. Restyled in the UI overhaul. */
 .fallback {
-  margin-top: 12px;
-  border: 1px solid #7a2e38;
-  border-left: 4px solid #7a2e38;
-  border-radius: 6px;
-  padding: 12px 14px;
-  font-size: 14px;
+  margin-top: 16px;
+  border: 1px solid var(--oxblood);
+  border-top: 3px solid var(--oxblood);
+  background: var(--oxblood-wash);
+  border-radius: 2px;
+  padding: 16px 18px;
+  font-size: 14.5px;
 }
+
 .fallback h4 {
-  margin: 12px 0 4px;
-  font-size: 12px;
+  margin: 14px 0 4px;
+  font-size: 11.5px;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
+  letter-spacing: 0.12em;
+  color: var(--oxblood);
 }
+
 .fallback p {
   margin: 0;
-}
-.fallback-notice {
-  font-weight: 600;
-  color: #7a2e38;
-}
-.fallback-reason {
-  margin-top: 4px !important;
-  font-size: 12px;
-  color: var(--muted);
-}
-.coverage {
-  border-left: 3px solid #a07c33;
-  background: rgba(160, 124, 51, 0.08);
-  padding: 8px 10px;
-  margin: 0 0 12px;
-  font-size: 13px;
+  color: var(--ink);
 }
 
-/* The question box: fills the row instead of shrinking to its placeholder. */
-form.row {
-  flex-wrap: nowrap;
+.fallback-notice {
+  font-family: var(--serif);
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--oxblood) !important;
 }
-.ask-input {
-  flex: 1 1 auto;
+
+.fallback-reason {
+  margin-top: 5px !important;
+  font-size: 12.5px;
+  color: #6f7066 !important;
+}
+
+/* --- Calculator --------------------------------------------------------- */
+
+.calc-grid {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  gap: 28px;
+}
+
+@media (max-width: 860px) {
+  .calc-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.field {
+  margin-bottom: 14px;
+}
+
+.field label {
+  display: block;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--brass);
+  margin-bottom: 5px;
+}
+
+.headline {
+  border: 1px solid var(--brass-soft);
+  background: var(--brass-wash);
+  border-radius: 2px;
+  padding: 18px 20px;
+  margin-bottom: 18px;
+}
+
+.headline .label {
+  font-size: 11.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--brass);
+}
+
+.headline .figure {
+  font-family: var(--serif);
+  font-size: 34px;
+  color: var(--forest);
+  margin-top: 4px;
+}
+
+table {
   width: 100%;
-  min-width: 0;
-  padding: 11px 14px;
-  font-size: 15px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--fg);
+  border-collapse: collapse;
+  font-size: 14px;
 }
-.ask-input:focus {
-  outline: 2px solid #a07c33;
-  outline-offset: 1px;
+
+th,
+td {
+  text-align: left;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--rule);
+}
+
+th {
+  font-family: var(--serif);
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--brass);
+  font-weight: 600;
+}
+
+td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+tr.total td {
+  border-top: 2px solid var(--brass-soft);
+  border-bottom: 0;
+  font-weight: 600;
+  color: var(--forest);
+}
+
+.footnote {
+  margin: 18px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  font-size: 12.5px;
+  color: #6f7066;
 }
