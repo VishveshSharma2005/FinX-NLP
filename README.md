@@ -1,147 +1,287 @@
-# FinX – Loan Agreement Intelligence Using NLP
+# FinX
 
-**Subject:** Natural Language Processing (NLP)
-**Project Type:** NLP-Based Application
-**GitHub Repository:** https://github.com/VishveshSharma2005/FinX-NLP
+FinX answers an Indian borrower's questions about their own loan agreement (PDF or
+Word). Each sentence of an answer is cited to a clause in a specific version of that
+document, or to the RBI circular that governs that loan, and FinX declines to answer
+when retrieval does not find enough evidence.
 
-## 1. Introduction
+It is a retrieval-augmented system with a FastAPI backend, a Next.js frontend, and
+an offline default configuration: a local embedding model, a SQLite vector index,
+and an extractive answer composer. It needs no API key and no external service.
 
-FinX is an NLP-based application designed to help users understand complex loan agreements. Loan agreements often contain lengthy legal terms, prepayment conditions, penalties, lock-in periods, and other important information that may be difficult for borrowers to understand.
+## Why this is non-trivial
 
-FinX allows users to upload a loan agreement in PDF or Word format and ask questions in natural language. The system retrieves relevant information from the document and generates answers supported by references to specific clauses, pages, or applicable RBI regulations.
+**Retrieval over long contractual documents.** A loan agreement runs to 20–40 pages
+written in one register about one loan, so most clauses look alike to an embedding
+model. FinX treats the clause as the unit of retrieval and citation.
+Segmentation (`parsers/lite/segment.py`) tries decimal clause numbering first, then
+capitalised headings, then paragraphs, then whole pages, and reports which level it
+used. Repeated page headers are stripped. Word tables are kept as whole rows, so a fee
+stays attached to its amount. Scanned pages go to OCR, or produce an explicit warning;
+they are never silently empty. Ranking (`rag/retrieve.py`) blends min-max-normalised
+dense similarity with BM25, which is computed over the filtered candidate set, then
+applies deterministic rerank rules and drops near-duplicates.
 
-The main objective of this project is to apply Natural Language Processing techniques to extract, process, retrieve, and understand information from financial and legal documents.
+**Answers traceable to a document version.** Every clause carries a SHA-256 hash of
+its normalised text (`core/text.py`). Normalisation covers presentation only
+(whitespace, quote and dash glyphs); case, digits and punctuation are kept, so a
+changed rate always changes the hash. Embeddings are stored by content hash and
+chunks by version, so a revised agreement re-embeds only the clauses that changed.
+Retrieval is scoped to one version by a hard SQL predicate, so a v1 clause cannot
+appear in a v2 answer. A delta amendment, which reprints only what it changes, is
+resolved against the previous version (`rag/versioning.py`). A clause is removed only
+when the amendment says so in words; a clause the amendment does not mention carries
+forward.
 
-## 2. Problem Statement
+**Deterministic rules kept apart from generated text.** Every rupee figure comes from
+Python using `Decimal` (`risk/emi.py`, `risk/affordability.py`); no model is asked for
+a number. The answer prompt numbers the retrieved passages, and a post-hoc verifier
+(`rag/verify.py`) removes any sentence that:
 
-Loan agreements contain large amounts of unstructured text, making it difficult for users to locate specific information quickly. Manually reading these documents is time-consuming, while general-purpose chatbots may provide inaccurate or unsupported answers.
+- cites no passage;
+- cites a passage that does not share enough of its terms; or
+- states a figure that does not appear in the passage it cites.
 
-Therefore, an NLP-based system is required to process loan documents, retrieve relevant information, and provide understandable answers with supporting evidence.
+The verifier makes no model call. The default answer provider (`ExtractiveProvider`)
+quotes passages and needs no model at all. A hosted model (NVIDIA Nemotron) is
+optional, and if it fails or stalls the stream falls back to the extractive provider.
 
-## 3. Objectives
+**A regulatory corpus whose applicability changes over time.** The RBI circulars
+are catalogued in `corpus/rbi/manifest.json`, with each circular's loan types,
+borrower types, lender classes, effective dates and dated repeals. The manifest is
+parsed and validated as typed data (`core/corpus.py`). Corpus chunks inherit this
+applicability record, and retrieval filters on it before scoring, against the
+borrower document's detected metadata and date. If a value is unknown, the candidate
+set gets wider rather than narrower. When a question concerns rules that a later
+circular repealed, but which still governed an older loan, FinX shows a notice that
+it does not hold those circulars (`rag/coverage.py`). Without that notice, the answer
+would quietly lack the regulation that actually applied.
 
-* To process and extract text from PDF and Word documents.
-* To apply text preprocessing and document segmentation techniques.
-* To convert text into numerical representations for information retrieval.
-* To retrieve relevant clauses based on user questions.
-* To use pretrained language models for natural language question answering.
-* To generate answers supported by document references.
-* To deploy the application through a web interface and REST API.
+## Architecture
 
-## 4. NLP Concepts Used
+All paths are under `backend/app/`. `core/contracts.py` defines the interfaces
+(`DocumentParser`, `EmbeddingProvider`, `LLMProvider`, `VectorIndex`), and
+`core/deps.py` is the one module that names the concrete classes behind them.
+`test_smoke.py` enforces two rules: `app.rag` imports no vendor SDK or HTTP client,
+and nothing outside `app/parsers/` and `core/deps.py` imports a concrete parser.
 
-### 4.1 Text Preprocessing
+```
+ INGEST  (POST /documents)
+ ------------------------------------------------------------------------------
+ upload bytes
+   -> routers/documents.py   document id from the loan account number,
+                             next version number, skip exact re-uploads
+   -> parsers/registry.py    picks one:
+        parsers/lite/        PDF: PyMuPDF, Tesseract OCR fallback,
+                             segment.py, detect.py, amendment.py
+        parsers/docx/        Word: styles as headings, tables as whole rows
+   -> rag/ingest.py
+        rag/versioning.py    standalone, or amendment resolved against the base
+        rag/chunk.py         clause -> chunk, split with overlap if > 1800 chars
+        index.existing_hashes() -> embed only unseen hashes (providers/embeddings.py)
+        index.upsert()           rag/index.py  (SQLite + numpy, default)
+                                 rag/pgvector_index.py (Postgres + pgvector)
+   -> db/documents.py        DocumentStore: clauses, metadata, pinned summary
 
-Text is extracted from uploaded documents and processed into smaller, meaningful units. Document parsing and clause segmentation help organize lengthy agreements into searchable sections.
+ RBI corpus: scripts/build_index.py -> rag/ingest.ingest_corpus()
+             (chunks inherit applicability from corpus/rbi/manifest.json)
 
-Text normalization and cleaning can help prepare extracted content for subsequent NLP operations.
 
-### 4.2 Text Vectorization and Embeddings
+ QUERY  (POST /chat, server-sent events)
+ ------------------------------------------------------------------------------
+ question
+   -> advisor/scenario.py    "should I take this loan?"  -> advisor branch (below)
+   -> rag/retrieve.py  retrieve_for_answer()
+        search 1: borrower document, pinned to one version
+        search 2: RBI corpus, filtered on applicability and agreement date
+        each:     dense cosine (inside the index) + BM25 -> 0.65 / 0.35 blend
+                  + rerank rules -> drop near-duplicates
+        merge:    4 slots reserved for the borrower's document, rest by score
+   -> rag/gate.py        best raw cosine >= threshold AND >= 1 document passage?
+        no  -> rag/fallback.py   notice + general term explanation (no context
+                                 sent to the model; output passes a claim filter)
+                                 + "speak to an adviser"           -> SSE fallback
+        yes -> rag/coverage.py   repealed-but-governing rules not held? -> SSE coverage
+            -> SSE citations
+            -> rag/generate.py   rules + pinned summary + numbered passages
+                                 -> providers/llm.py (Extractive | Nemotron)
+                                 -> SSE delta (draft)
+            -> rag/verify.py     strip uncited / miscited / wrong-figure
+                                 sentences                          -> SSE verified
 
-FinX uses **BGE-small embeddings** to represent text as numerical vectors. These representations help the system identify clauses that are semantically related to a user's question, even when the wording is different.
 
-The project also uses **BM25**, a keyword-based retrieval technique, alongside semantic search to improve the retrieval of relevant information.
+ ADVISOR  (POST /advisor/assess, /advisor/narrate, and the chat branch above)
+ ------------------------------------------------------------------------------
+ borrower figures + 1-4 loan options
+   -> risk/affordability.py  EMI vs savings, FOIR, reserve, +2 pt rate stress
+   -> advisor/terms.py       foreclosure, part-payment, lock-in, processing fee,
+                             penal, bounce, rate change, insurance: each
+                             quoted verbatim with clause and page
+   -> advisor/report.py      comparison + numbered plain-sentence "facts"
+   -> advisor/narrate.py     optional model narrative, checked by rag/verify.py
+                             with each fact standing in for a passage
+```
 
-### 4.3 Semantic Search and Information Retrieval
+The other endpoints are `GET /documents`, `GET /documents/{id}/clauses`,
+`POST /calculator/emi`, `GET /advisor/library`, `POST /advisor/library/ingest`,
+`GET /health`, and `GET /readyz`. `/readyz` reports which LLM, embedding and index
+backends this process actually resolved to. Interactive API docs are served at
+`/docs`.
 
-When a user submits a question, FinX searches the indexed loan agreement and relevant regulatory documents to identify useful passages.
+The frontend (`frontend/`) has three tabs: chat over an uploaded agreement, offer
+comparison with affordability, and an EMI and true-cost calculator.
 
-Hybrid retrieval combines keyword-based matching and semantic similarity. An applicability filter considers factors such as loan type, lender category, and effective date when selecting relevant regulatory information.
+## How to run it
 
-### 4.4 Pretrained Language Models
+The commands below were checked on Windows 11 with Python 3.11.9 and Node 22.
+Python 3.11 or later is required, because the code uses `enum.StrEnum`.
 
-FinX supports the integration of a pretrained language model, NVIDIA Nemotron, to generate natural-language responses from retrieved evidence.
+```bash
+# 1. Backend dependencies (pinned in backend/requirements.txt)
+python -m venv .venv
+.venv/bin/python -m pip install -r backend/requirements.txt      # Windows: .venv\Scripts\python.exe
 
-The language model receives relevant document passages and generates answers based on the available information. The application also supports a fallback mode when the external model is unavailable.
+# 2. Optional: configuration. Every setting has a working default; see below.
+cp .env.example .env
 
-### 4.5 Text Generation and Question Answering
+# 3. Build the index from the RBI corpus and the synthetic sample agreement.
+#    On first run this downloads BAAI/bge-small-en-v1.5 (~130 MB, ONNX via
+#    fastembed) into data/models/; it runs offline after that.
+.venv/bin/python scripts/build_index.py --reset
 
-The application uses a Retrieval-Augmented Generation (RAG) approach.
+# 4. API on :8000
+.venv/bin/python -m uvicorn app.main:app --reload --port 8000 --app-dir backend
 
-In RAG, the system first retrieves relevant information from a document collection and then uses that information to generate an answer. This reduces reliance on the language model's general knowledge and makes responses more closely connected to the uploaded document.
+# 5. Frontend on :3000 (separate terminal)
+cd frontend && npm install && npm run dev
+```
 
-### 4.6 Information Extraction and Citation Verification
+Open http://localhost:3000 and upload `corpus/samples/home_loan_agreement_A.docx`.
+Then upload `home_loan_agreement_A_v2.docx`, which is a delta amendment of it, to see
+version resolution and embedding reuse. `build_index.py` fills the vector index; the
+document list only fills when files are uploaded through the API or the UI.
 
-FinX identifies relevant clauses and associates generated answers with supporting sources. A verification mechanism checks generated statements and numerical details against their cited evidence.
+**On Windows without GNU make**, `./make.ps1 <target>` wraps the same steps
+(`setup`, `index`, `dev`, `web`, `test`, `lint`). The `Makefile` provides the same
+targets for POSIX.
 
-If sufficient supporting evidence is unavailable, the application can display an appropriate fallback response instead of presenting an unsupported answer as a fact.
+**Optional system dependency:** Tesseract OCR is needed only for scanned PDFs.
+Without it, image-only pages produce a parse warning instead of text. Set
+`FINX_TESSERACT_CMD` if Tesseract is not on `PATH`.
 
-## 5. Working of the System
+### Configuration
 
-The project follows these steps:
+Settings are read from the environment or from `.env` at the repository root
+(`backend/app/config.py`). Application settings use the `FINX_` prefix.
 
-1. **Document Upload:** The user uploads a loan agreement in PDF or Word format.
-2. **Text Extraction:** Text is extracted using document-parsing tools, with OCR support for scanned PDFs.
-3. **Document Segmentation:** The extracted content is divided into individual clauses and sections.
-4. **Vectorization and Indexing:** Text embeddings are generated, and searchable document indexes are created.
-5. **Question Processing:** The user enters a question in natural language.
-6. **Information Retrieval:** Hybrid search retrieves relevant clauses and regulatory passages.
-7. **Answer Generation:** The system generates a response using the retrieved evidence and an optional pretrained language model.
-8. **Answer Verification:** Citations and numerical claims are checked against the supporting sources.
-9. **Response Display:** The user receives an answer with references or a fallback response when sufficient evidence is unavailable.
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `FINX_LLM_PROVIDER` | `extractive` | `extractive` (deterministic, no key) or `nemotron` (NVIDIA NIM). |
+| `NVIDIA_API_KEY` | empty | Required for `nemotron`. If it is missing, FinX logs a warning and uses `extractive`. |
+| `FINX_LLM_MODEL` | `nvidia/nemotron-3-super-120b-a12b` | Model name sent to the NIM endpoint. |
+| `FINX_EMBEDDING_PROVIDER` | `local` | `local` (BGE-small via fastembed), `fake` (hashing, used by tests), `nvidia`. |
+| `FINX_EMBEDDING_MODEL`, `FINX_EMBEDDING_DIM` | `BAAI/bge-small-en-v1.5`, `384` | Embedding model and its dimension. |
+| `FINX_INDEX` | `local` | `local` (SQLite + numpy, exact search) or `pgvector`. |
+| `FINX_DATABASE_URL` | `postgresql+psycopg://finx:finx@localhost:5432/finx` | Used when `FINX_INDEX=pgvector`. |
+| `FINX_LOCAL_INDEX_PATH` | `data/finx_local.sqlite3` | Holds the local index and the document store. |
+| `FINX_EVIDENCE_MIN_CONFIDENCE` | `0.72` | Evidence-gate threshold on raw cosine similarity. |
+| `FINX_RERANK_TOP_N` | `8` | Passages placed in the prompt. |
+| `FINX_LLM_FIRST_TOKEN_TIMEOUT` | `20` | Seconds to wait for a hosted model's first token before falling back. |
+| `FINX_OCR_ENABLED`, `FINX_TESSERACT_CMD` | `true`, empty | OCR fallback for scanned pages. |
+| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000` | Where the frontend sends API requests. |
 
-## 6. Technologies Used
+`python scripts/check_llm.py` sends one grounded question to the configured model. It
+reports the time to first token and which sentences the verifier kept or removed.
 
-| Technology        | Purpose                                                  |
-| ----------------- | -------------------------------------------------------- |
-| Python            | Core programming language                                |
-| FastAPI           | Backend development and REST API                         |
-| PyMuPDF           | PDF text extraction                                      |
-| Tesseract OCR     | Text extraction from scanned documents                   |
-| python-docx       | Word document processing                                 |
-| BGE-small         | Text embeddings                                          |
-| BM25              | Keyword-based information retrieval                      |
-| NumPy and SQLite  | Vector operations and local indexing                     |
-| NVIDIA Nemotron   | Optional pretrained language model for answer generation |
-| Next.js and React | Web application interface                                |
-| TypeScript        | Frontend development                                     |
-| Pytest            | Software testing                                         |
+### Tests
 
-## 7. Applications
+```bash
+.venv/bin/python -m pytest backend/tests -q
+.venv/bin/python -m ruff check backend scripts
+```
 
-* Understanding loan agreements.
-* Finding prepayment conditions and penalties.
-* Identifying lock-in periods and other important clauses.
-* Searching financial and legal documents using natural language.
-* Retrieving relevant regulatory information.
-* Supporting document-based question answering.
+The suite covers the parser contract (run against every registered parser and every
+sample file), segmentation, versioning and amendment resolution, version isolation in
+retrieval, the applicability filter, the verifier, the evidence gate and fallback
+filter, EMI arithmetic, the advisor, and the API stream order. Some tests skip
+depending on the machine: OCR tests without Tesseract, pgvector tests without a
+reachable Postgres (`docker compose up -d db`), and the semantic-embedding checks
+until the model has been downloaded.
 
-## 8. Advantages
+## Evaluation
 
-* Reduces the time required to search lengthy documents.
-* Allows users to ask questions in natural language.
-* Combines keyword matching with semantic search.
-* Provides clause-level references for supporting evidence.
-* Helps reduce unsupported or misleading answers through evidence verification.
-* Supports both PDF and Word documents.
-* Can operate locally without an external language model API key, using its built-in fallback mode.
+`backend/tests/eval/run_eval.py` scores retrieval against
+`backend/tests/eval/goldset.jsonl`. The goldset is 10 hand-written questions about
+the synthetic home-loan agreement (v1 and its v2 amendment) and the RBI corpus. Each
+case states which clauses must be retrieved, which circular must be found (and for
+some cases, ranked first), which text must not appear (for example a v1 lock-in
+leaking into a v2 answer), and whether the question should come back below the
+evidence threshold. The script reports three separate measures:
 
-## 9. Limitations and Future Scope
+- **Clause recall**: did the clauses that answer the question come back?
+- **Governing circular found**: did the circular that governs this loan come back,
+  and rank first where the case requires it?
+- **Refusal on unanswerable questions**: did questions the corpus cannot answer
+  score below the threshold?
 
-The accuracy of the system depends on document quality, retrieval performance, and the availability of relevant source material.
+`--compare` reruns the same cases with dense similarity alone.
 
-Future improvements may include:
+```bash
+.venv/bin/python scripts/build_index.py --reset
+.venv/bin/python backend/tests/eval/run_eval.py --compare
+```
 
-* Sentiment analysis and document classification.
-* Multilingual support for Hindi and Gujarati.
-* Voice-based interaction.
-* Automated loan-cost calculations.
-* Improved retrieval using reranking models.
-* Comparison of multiple loan agreements.
-* Enhanced evaluation using larger document collections.
+Result on a freshly built index (2026-12-25, default local embedding model):
 
-## 10. Conclusion
+| Mode | Cases passed | Clause recall (answerable) | Governing circular found | Unanswerable below threshold |
+| --- | --- | --- | --- | --- |
+| Dense only | 9 / 10 | 96% | 8 / 8 | 2 / 2 |
+| Hybrid (default) | 10 / 10 | 100% | 8 / 8 | 2 / 2 |
 
-FinX demonstrates how Natural Language Processing can be applied to a practical financial problem. It combines document preprocessing, text embeddings, information retrieval, pretrained language models, and text generation to make loan agreements easier to understand.
+This goldset is a regression check for retrieval, not a benchmark. It contains one
+synthetic agreement and 10 questions. It does not measure the quality of generated
+answers, or the precision and recall of the citation verifier.
 
-The project shows how NLP techniques can transform unstructured text into useful information and support evidence-based decision-making. It also highlights the importance of source verification when applying language models to financial and legal documents.
+## Known limitations
 
-## 11. References
+- **The evidence-gate threshold does not separate the goldset cleanly.** On the run
+  above, answerable questions scored 0.684–0.819 and unanswerable ones 0.663–0.695.
+  Three answerable cases (`lockin-v2` 0.713, `collateral` 0.716, `insurance-cost`
+  0.684) fall below the 0.72 default, so the app would give them the "no source"
+  fallback. `run_eval.py` does not flag this, because its refusal check covers only
+  unanswerable cases.
+- **The verifier is lexical.** It checks term overlap and exact figures. It can pass
+  a sentence that reuses a clause's words and numbers but misstates their
+  relationship, and it can strip a correct paraphrase that shares too few terms.
+- **The evaluation is small**, as described above. There is no human-rated answer
+  evaluation.
+- **The RBI corpus is six circulars, curated by hand.** `scripts/fetch_rbi_corpus.py`
+  and `scripts/seed_demo.py` are unimplemented stubs. Adding a circular means adding
+  the file and a manifest entry, then rebuilding the index. The 2025 prepayment
+  Directions repeal eight earlier circulars that FinX does not hold; for loans those
+  older circulars governed, FinX shows a coverage notice instead.
+- **Parsing is heuristic.** Segmentation and metadata detection (loan type, lender
+  class, agreement date) are rule-based. Page numbers for Word files are derived from
+  explicit page breaks only. Scanned PDFs need Tesseract.
+- **English only.**
+- **Single-user prototype.** There is no authentication, the document store is
+  SQLite, and CORS allows only localhost. The pgvector backend is tested only when a
+  Postgres instance is reachable, and the Docker Compose stack has not been verified
+  end to end.
+- **The advisor's thresholds are rules of thumb** (EMI share of savings, FOIR,
+  emergency reserve), not regulation. The report says which rule it applied.
 
-1. Robertson, S. and Zaragoza, H. (2009). *The Probabilistic Relevance Framework: BM25 and Beyond.*
-2. Devlin, J., Chang, M.-W., Lee, K. and Toutanova, K. (2019). *BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding.*
-3. Lewis, P. et al. (2020). *Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks.*
-4. Reimers, N. and Gurevych, I. (2019). *Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks.*
-5. Hugging Face Documentation: https://huggingface.co/docs
-6. FastAPI Documentation: https://fastapi.tiangolo.com/
-7. Project Repository: https://github.com/VishveshSharma2005/FinX-NLP
+## Repository layout
+
+```
+backend/app/        application code (see Architecture)
+backend/tests/      pytest suite; eval/ holds the goldset and harness
+corpus/rbi/         public RBI circulars + manifest.json (applicability data)
+corpus/samples/     synthetic agreements, each stating in its text that it is fictional
+scripts/            build_index, parse_document, check_llm, make_sample_documents
+frontend/           Next.js 15 / React 19 UI
+docs/               HOW_FINX_WORKS.md, a non-technical walkthrough
+```
+
+FinX gives source-backed decision support. It is not regulated financial or legal
+advice.
