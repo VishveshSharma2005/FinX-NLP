@@ -137,6 +137,8 @@ The commands below were checked on Windows 11 with Python 3.11.9 and Node 22.
 Python 3.11 or later is required, because the code uses `enum.StrEnum`.
 
 ```bash
+git clone https://github.com/VishveshSharma2005/FinX-NLP.git && cd FinX-NLP
+
 # 1. Backend dependencies (pinned in backend/requirements.txt)
 python -m venv .venv
 .venv/bin/python -m pip install -r backend/requirements.txt      # Windows: .venv\Scripts\python.exe
@@ -168,6 +170,18 @@ targets for POSIX.
 **Optional system dependency:** Tesseract OCR is needed only for scanned PDFs.
 Without it, image-only pages produce a parse warning instead of text. Set
 `FINX_TESSERACT_CMD` if Tesseract is not on `PATH`.
+
+### Docker Compose (unverified)
+
+`docker-compose.yml` defines Postgres with pgvector, the API and the frontend.
+**It has not been run end to end, and as configured it fails on the first insert.**
+The compose file sets `FINX_EMBEDDING_PROVIDER=fake` by default. The `fake`
+hashing embedder always emits 512-dimension vectors, but the pgvector `vector`
+column is created with `FINX_EMBEDDING_DIM`, which defaults to 384 and is not set
+by the compose file. Postgres rejects the first embedding written. Use the local
+setup above; the pgvector index on its own is covered by
+`backend/tests/test_pgvector_index.py` when a database is reachable
+(`docker compose up -d db`).
 
 ### Configuration
 
@@ -266,8 +280,8 @@ answers, or the precision and recall of the citation verifier.
 - **English only.**
 - **Single-user prototype.** There is no authentication, the document store is
   SQLite, and CORS allows only localhost. The pgvector backend is tested only when a
-  Postgres instance is reachable, and the Docker Compose stack has not been verified
-  end to end.
+  Postgres instance is reachable, and the Docker Compose stack is unverified and
+  fails as configured (see [Docker Compose](#docker-compose-unverified)).
 - **The advisor's thresholds are rules of thumb** (EMI share of savings, FOIR,
   emergency reserve), not regulation. The report says which rule it applied.
 
@@ -280,8 +294,18 @@ corpus/rbi/         public RBI circulars + manifest.json (applicability data)
 corpus/samples/     synthetic agreements, each stating in its text that it is fictional
 scripts/            build_index, parse_document, check_llm, make_sample_documents
 frontend/           Next.js 15 / React 19 UI
-docs/               HOW_FINX_WORKS.md, a non-technical walkthrough
+docs/               HOW_FINX_WORKS.md, a non-technical walkthrough;
+                    FinX_FINAL.pptx, the original hackathon pitch deck
 ```
+
+## Authors
+
+- **Vishvesh Sharma**, GLS University, Ahmedabad.
+  GitHub: [@VishveshSharma2005](https://github.com/VishveshSharma2005)
+
+## License
+
+MIT; see [LICENSE](LICENSE).
 
 FinX gives source-backed decision support. It is not regulated financial or legal
 advice.
