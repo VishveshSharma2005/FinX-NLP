@@ -11,17 +11,22 @@
  */
 
 import { useCallback, useRef, useState } from "react";
+import AdviceReport, { TermList } from "@/components/AdviceReport";
 import {
   askQuestion,
   uploadDocument,
+  type Advice,
   type ChatMeta,
   type Citation,
   type CoverageGap,
   type Fallback,
+  type Narrative,
+  type PersonalContext,
   type UploadResult,
 } from "@/lib/api";
 
 const SUGGESTIONS = [
+  "I want a 10L loan at 10% for 5 years and save 40k a month with 10 months of emergency reserve. Should I take this loan?",
   "Is there a lock-in period before I can prepay my loan, and what would it cost?",
   "What penal charges apply if I miss an EMI payment?",
   "How much am I paying for insurance and was it optional?",
@@ -37,6 +42,8 @@ type Turn = {
   degraded: string | null;
   fallback: Fallback | null;
   coverage: CoverageGap[];
+  advice: Advice | null;
+  narrative: Narrative | null;
   streaming: boolean;
   error: string | null;
 };
@@ -44,7 +51,14 @@ type Turn = {
 const rupees = (value: number) =>
   `₹${Math.round(value).toLocaleString("en-IN")}`;
 
-export default function ChatPanel() {
+export default function ChatPanel({
+  personal,
+  onOpenAdvisor,
+}: {
+  /** The borrower's figures from Compare & advise, for "should I take this loan?". */
+  personal?: PersonalContext;
+  onOpenAdvisor?: () => void;
+} = {}) {
   const [document, setDocument] = useState<UploadResult | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -84,6 +98,8 @@ export default function ChatPanel() {
           degraded: null,
           fallback: null,
           coverage: [],
+          advice: null,
+          narrative: null,
           streaming: true,
           error: null,
         },
@@ -106,6 +122,10 @@ export default function ChatPanel() {
             ),
           onFallback: (fallback) => update({ fallback, streaming: false }),
           onCoverage: (coverage) => update({ coverage }),
+          // A personal decision: the report arrives first, its written
+          // summary later, once the model has finished and been checked.
+          onAdvice: (advice) => update({ advice }),
+          onAdviceNarrative: (narrative) => update({ narrative }),
           // The hosted model failed: its partial draft is void, and the
           // fallback's answer streams into a cleared box under a notice.
           onDegraded: ({ message }) => update({ degraded: message, answer: "" }),
@@ -115,7 +135,7 @@ export default function ChatPanel() {
             update({ answer: verified, stripped }),
           onError: (message) => update({ error: message, streaming: false }),
           onDone: () => update({ streaming: false }),
-        });
+        }, undefined, personal);
       } catch (error) {
         // A thrown request must not leave the button stuck on "Thinking".
         update({
@@ -126,7 +146,7 @@ export default function ChatPanel() {
         setBusy(false);
       }
     },
-    [busy, document, turns.length],
+    [busy, document, turns.length, personal],
   );
 
   return (
@@ -224,7 +244,11 @@ export default function ChatPanel() {
         <article key={turns.length - index} className="panel">
           <p className="q">{turn.question}</p>
 
-          {turn.meta && (
+          {turn.meta?.mode === "advice" ? (
+            <p className="meta">
+              personalised guidance · computed from your figures · {turn.meta.provider}
+            </p>
+          ) : turn.meta && (
             <p className="meta">
               version {turn.meta.version} · {turn.meta.considered} passages considered · best
               match {turn.meta.confidence.toFixed(2)} of {turn.meta.threshold?.toFixed(2) ?? "—"}{" "}
@@ -232,7 +256,58 @@ export default function ChatPanel() {
             </p>
           )}
 
-          {turn.fallback ? (
+          {turn.advice ? (
+            <div className="answer-grid single">
+              <div>
+                <p className="zone-label">Personalised guidance</p>
+                {turn.advice.understood.length > 0 && (
+                  <p className="understood">
+                    <span className="muted">FinX understood: </span>
+                    {turn.advice.understood.map((item) => (
+                      <span key={item} className="pill">
+                        {item}
+                      </span>
+                    ))}
+                  </p>
+                )}
+                {turn.advice.used_saved.length > 0 && (
+                  <p className="muted">
+                    Also used from Compare &amp; advise: {turn.advice.used_saved.join(", ")}.
+                  </p>
+                )}
+                {turn.advice.report ? (
+                  <AdviceReport
+                    report={turn.advice.report}
+                    narrative={turn.narrative}
+                    narrating={turn.streaming && !turn.narrative}
+                  />
+                ) : (
+                  <>
+                    <p className="note">
+                      To tell you whether this loan suits you, FinX needs{" "}
+                      {turn.advice.missing.join(", ")}. Include them in your question, for example
+                      "10L at 10% for 5 years, I save 40k a month", or enter them in{" "}
+                      {onOpenAdvisor ? (
+                        <button type="button" className="linklike" onClick={onOpenAdvisor}>
+                          Compare &amp; advise
+                        </button>
+                      ) : (
+                        "Compare & advise"
+                      )}
+                      .
+                    </p>
+                    {turn.advice.terms.length > 0 && (
+                      <>
+                        <p className="zone-label">What this agreement charges</p>
+                        <TermList terms={turn.advice.terms} />
+                      </>
+                    )}
+                    <p className="footnote">{turn.advice.disclaimer}</p>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : turn.fallback ? (
             <div className="fallback">
               <p className="fallback-notice">{turn.fallback.notice}</p>
               <p className="fallback-reason">{turn.fallback.reason}</p>
