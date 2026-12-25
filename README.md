@@ -242,6 +242,37 @@ This goldset is a regression check for retrieval, not a benchmark. It contains o
 synthetic agreement and 10 questions. It does not measure the quality of generated
 answers, or the precision and recall of the citation verifier.
 
+### Answer quality and the citation checker
+
+`backend/tests/eval/run_answer_eval.py` evaluates what retrieval cannot: whether the
+answers are right, whether they cite the right sources, and whether the citation
+checker (`rag/verify.py`) removes the right sentences. The gold set
+(`backend/tests/eval/answer_goldset.jsonl`) has 30 questions across all seven sample
+documents. They cover both versions of each agreement, both Key Facts Statements,
+regulatory "is this allowed?" questions, a loan dated before the 2025 prepayment
+Directions, and out-of-scope probes.
+
+`generate` runs every question through the same steps as `POST /chat`, on an index
+it builds from scratch. It records each sentence the model wrote and whether the
+checker kept it. `score` then reports:
+
+- whether answerable questions were answered and unanswerable ones refused;
+- citation precision and recall against the expected citations;
+- how often the checker stripped a sentence a person judged supported;
+- how often it kept one a person judged unsupported;
+- answer agreement with a reference (token F1 and figures stated), plus an optional
+  human correctness label.
+
+```bash
+.venv/bin/python backend/tests/eval/run_answer_eval.py generate --out backend/tests/eval/runs/run.json
+.venv/bin/python backend/tests/eval/run_answer_eval.py score --run backend/tests/eval/runs/run.json
+```
+
+**Results: none yet.** The questions ship without reference answers, expected
+citations or sentence labels. Numbers will land here once those labels are written
+and the scorer has been run. The labelling guide is
+[backend/tests/eval/ANSWER_EVAL.md](backend/tests/eval/ANSWER_EVAL.md).
+
 ## Known limitations
 
 - **The evidence-gate threshold does not separate the goldset cleanly.** On the run
@@ -253,8 +284,9 @@ answers, or the precision and recall of the citation verifier.
 - **The verifier is lexical.** It checks term overlap and exact figures. It can pass
   a sentence that reuses a clause's words and numbers but misstates their
   relationship, and it can strip a correct paraphrase that shares too few terms.
-- **The evaluation is small**, as described above. There is no human-rated answer
-  evaluation.
+- **The evaluation is small**, as described above. The answer-quality harness
+  exists, but its labels have not been written, so answer quality and the citation
+  checker's error rates are unmeasured.
 - **The RBI corpus is six circulars, curated by hand.** `scripts/fetch_rbi_corpus.py`
   and `scripts/seed_demo.py` are unimplemented stubs. Adding a circular means adding
   the file and a manifest entry, then rebuilding the index. The 2025 prepayment
