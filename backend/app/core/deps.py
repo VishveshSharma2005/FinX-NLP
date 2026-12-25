@@ -4,8 +4,8 @@ This is the one place allowed to name concrete implementations. Routers and the
 RAG layer receive interfaces from here, which is what keeps
 ``LiteParser`` and any vendor SDK out of the rest of the codebase.
 
-Phase 0: the registry exists and resolves by configuration, but the concrete
-implementations land in their own phases.
+Every resolver takes an optional ``Settings`` and falls back to the cached
+process-wide one from :func:`app.config.get_settings`.
 """
 
 from __future__ import annotations

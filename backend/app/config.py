@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     # --- Application --------------------------------------------------------
     env: str = "development"
     log_level: str = "INFO"
+    # Not read by the application: host and port are set on the uvicorn
+    # command line (see the Makefile ``dev`` target).
     api_host: str = "0.0.0.0"
     api_port: int = 8000
 
@@ -76,14 +78,20 @@ class Settings(BaseSettings):
 
     # --- Retrieval / evidence gate -----------------------------------------
     retrieval_top_k: int = 24
+    """Not currently read: the chat path uses ``retrieve_for_answer``'s own
+    default of 32 candidates per search."""
     rerank_top_n: int = 8
+    """Passages placed in the answer prompt."""
     evidence_min_confidence: float = 0.72
     """Raw cosine below which retrieval has not found enough to answer from.
 
-    Measured on the goldset with the default embedding model: answerable
-    questions 0.74-0.82, unanswerable 0.66-0.70. A property of the model, so
-    re-measure with run_eval.py if the embedder changes."""
+    A property of the embedding model, so re-measure with ``run_eval.py`` if
+    the embedder changes. On a fresh index built 2026-12-25 with the default
+    model, answerable goldset questions scored 0.684-0.819 and unanswerable
+    ones 0.663-0.695: the ranges overlap, and three answerable questions fall
+    below this default."""
     evidence_min_passages: int = 2
+    """Not currently read by the evidence gate."""
 
     # --- Parser -------------------------------------------------------------
     ocr_enabled: bool = True
