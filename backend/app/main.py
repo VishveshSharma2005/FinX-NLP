@@ -24,9 +24,9 @@ logger = logging.getLogger("finx")
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build the FastAPI application.
 
-    ``settings`` is used by ``/readyz`` and for logging. The routers resolve
-    their own settings through the ``get_settings`` dependency, so passing a
-    ``Settings`` here does not by itself redirect where they read and write.
+    Every router receives ``settings`` through the ``get_settings`` dependency,
+    so an app built with test settings reads and writes only where those
+    settings point, never the developer's own ``.env`` or data directory.
     """
     settings = settings or get_settings()
     logging.basicConfig(level=settings.log_level)
@@ -36,6 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version="0.1.0",
         summary="Loan agreement intelligence: explain, flag, quantify, compare.",
     )
+    app.dependency_overrides[get_settings] = lambda: settings
 
     app.add_middleware(
         CORSMiddleware,

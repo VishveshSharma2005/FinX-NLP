@@ -176,6 +176,10 @@ def test_the_stream_sends_citations_before_the_answer(tmp_path) -> None:
         index=IndexBackend.LOCAL,
         local_index_path=tmp_path / "api.sqlite3",
         embedding_provider="fake",
+        # This test is about event order, not the evidence gate. The hashing
+        # embedder's cosines sit far below the threshold tuned for the real
+        # model, so the gate is opened here to reach the answer path.
+        evidence_min_confidence=0.0,
     )
     app = create_app(settings)
     client = TestClient(app)
