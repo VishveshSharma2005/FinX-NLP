@@ -238,18 +238,51 @@ Result on a freshly built index (2026-12-25, default local embedding model):
 | Dense only | 9 / 10 | 96% | 8 / 8 | 2 / 2 |
 | Hybrid (default) | 10 / 10 | 100% | 8 / 8 | 2 / 2 |
 
+**The 10/10 does not mean the app answers all ten questions.** Three of the eight
+answerable questions score below the evidence-gate threshold, so the app refuses
+them; see the first item under [Known limitations](#known-limitations).
+
 This goldset is a regression check for retrieval, not a benchmark. It contains one
 synthetic agreement and 10 questions. It does not measure the quality of generated
 answers, or the precision and recall of the citation verifier.
 
 ## Known limitations
 
-- **The evidence-gate threshold does not separate the goldset cleanly.** On the run
-  above, answerable questions scored 0.684–0.819 and unanswerable ones 0.663–0.695.
-  Three answerable cases (`lockin-v2` 0.713, `collateral` 0.716, `insurance-cost`
-  0.684) fall below the 0.72 default, so the app would give them the "no source"
-  fallback. `run_eval.py` does not flag this, because its refusal check covers only
-  unanswerable cases.
+### No single threshold separates answerable from unanswerable questions
+
+This is the most important limitation in the current build. The evidence gate
+refuses to answer when the best retrieved passage's raw cosine similarity is below
+0.72. On the run above:
+
+- answerable questions scored **0.684–0.819**;
+- unanswerable questions scored **0.663–0.695**.
+
+The ranges overlap: the answerable `insurance-cost` (0.684) scores below the
+unanswerable `no-answer-crypto` (0.695), so no threshold on this score gets all ten
+right. At 0.72, three answerable questions are refused and get "No source found"
+instead of a cited answer:
+
+- `lockin-v2` (0.713);
+- `collateral` (0.716);
+- `insurance-cost` (0.684).
+
+`lockin-v2` is the amended-agreement version of the lock-in question, the case
+that shows version scoping working.
+
+The evaluation still reports 10/10 because it checks the threshold in only one
+direction. Its refusal check runs only on the two questions marked unanswerable,
+and asks whether they scored below the threshold. Nothing asks whether an
+answerable question scored above it. The three refused questions pass on
+retrieval (their clauses all come back), and the harness never sees that the gate
+would then discard them.
+
+The threshold has deliberately not been retuned to hide this: lowering it far
+enough to answer `insurance-cost` would also answer `no-answer-crypto`. The
+per-question scores and possible next steps are in
+[docs/EVIDENCE_GATE_LIMITATION.md](docs/EVIDENCE_GATE_LIMITATION.md).
+
+### Other limitations
+
 - **The verifier is lexical.** It checks term overlap and exact figures. It can pass
   a sentence that reuses a clause's words and numbers but misstates their
   relationship, and it can strip a correct paraphrase that shares too few terms.
