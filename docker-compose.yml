@@ -28,7 +28,7 @@ services:
     environment:
       FINX_INDEX: pgvector
       FINX_DATABASE_URL: postgresql+psycopg://finx:finx@db:5432/finx
-      FINX_LLM_PROVIDER: ${FINX_LLM_PROVIDER:-fake}
+      FINX_LLM_PROVIDER: ${FINX_LLM_PROVIDER:-extractive}
       FINX_LLM_MODEL: ${FINX_LLM_MODEL:-nvidia/nemotron-3-super-120b-a12b}
       FINX_LLM_BASE_URL: ${FINX_LLM_BASE_URL:-https://integrate.api.nvidia.com/v1}
       FINX_EMBEDDING_PROVIDER: ${FINX_EMBEDDING_PROVIDER:-fake}
