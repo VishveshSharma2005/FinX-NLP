@@ -118,9 +118,10 @@ prefer the borrower's own clauses for "what does my contract say?", prefer
 regulation for "is this allowed?", and avoid showing near-duplicates.
 
 **The evidence gate.** FinX measures how strongly the best source matches the
-question. On our test set, answerable questions score 0.74–0.82 and unanswerable
-ones score 0.66–0.70, so the gate sits at **0.72**. Below it, FinX will not answer
-confidently.
+question. The gate sits at **0.72**; below it, FinX will not answer confidently.
+On the current test set the score ranges overlap (answerable questions 0.684–0.819,
+unanswerable 0.663–0.695, measured 2026-12-25), so a few answerable questions also
+land below the gate. Tuning it is open work.
 
 ### Lane 3 — Writing and checking the answer
 
@@ -255,9 +256,9 @@ documents are real public circulars.
 ## 9. What's next (not yet built)
 
 To keep the pitch honest, these are planned but **not** in the current build:
-the rupee cost calculator, the automatic Key Facts Statement vs agreement mismatch
-table, comparing two loan offers side by side, voice input, and Hindi/Gujarati
-answers.
+the automatic Key Facts Statement vs agreement mismatch table, voice input, and
+Hindi/Gujarati answers. (The EMI and true-cost calculator and side-by-side offer
+comparison now exist, in the "EMI & true cost" and "Compare & advise" tabs.)
 
 ---
 
