@@ -307,6 +307,7 @@ class VersionDiff:
 
 
 def diff_versions(earlier: ResolvedVersion, later: ResolvedVersion) -> VersionDiff:
+    """Clauses added and removed between two versions, compared by content hash."""
     before = {clause.content_hash: clause for clause in earlier.clauses}
     after = {clause.content_hash: clause for clause in later.clauses}
 

@@ -8,9 +8,13 @@ offers a human.
 The signal is the raw cosine similarity of the best passage, never a score
 normalised across the candidate set. Normalisation was tried first and made the
 top hit of every query score about 1.0, including questions the corpus cannot
-answer, which would have made this gate pass everything. Measured on the
-goldset with the local embedding model, answerable questions land at 0.74-0.82
-and unanswerable ones at 0.66-0.70; the threshold sits in that gap.
+answer, which would have made this gate pass everything.
+
+The threshold was originally set in the gap between answerable and unanswerable
+goldset questions. That gap no longer holds: on a fresh index built 2026-12-25
+with the default local embedding model, answerable questions scored 0.684-0.819
+and unanswerable ones 0.663-0.695, so three answerable questions fall below
+the default and take the fallback path. ``run_eval.py`` reports the scores.
 
 The gate is deliberately a single, inspectable comparison. A borrower who asks
 "why didn't it answer?" deserves a reason that fits in one sentence.
@@ -24,9 +28,10 @@ from enum import StrEnum
 from app.core.contracts import SourceKind
 from app.rag.retrieve import RetrievalResult
 
-# Measured, not chosen. Answerable goldset questions: 0.74-0.82. Unanswerable:
-# 0.66-0.70. Re-measure with `run_eval.py` if the embedding model changes --
-# the numbers are properties of the model, not of the documents.
+# Default threshold; the API reads FINX_EVIDENCE_MIN_CONFIDENCE instead. See the
+# module docstring for how it compares with current goldset scores. Re-measure
+# with `run_eval.py` if the embedding model changes -- the scores are properties
+# of the model, not of the documents.
 MIN_CONFIDENCE = 0.72
 
 
@@ -49,7 +54,11 @@ class GateDecision:
 
 
 def evaluate(retrieval: RetrievalResult, *, threshold: float = MIN_CONFIDENCE) -> GateDecision:
-    """Decide whether the retrieved passages are strong enough to answer from."""
+    """Decide whether the retrieved passages are strong enough to answer from.
+
+    Passes only when the best raw cosine reaches ``threshold`` and at least one
+    passage comes from the borrower's own document.
+    """
     if retrieval.is_empty:
         return GateDecision(
             GateOutcome.NOTHING_RETRIEVED,

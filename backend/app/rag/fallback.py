@@ -275,6 +275,7 @@ async def build_fallback(
     provider: LLMProvider | None,
     use_model: bool,
 ) -> FallbackAnswer:
+    """Assemble the three-part fallback: notice, filtered explanation, adviser line."""
     explanation, rejected, source = await general_explanation(
         question, provider=provider, use_model=use_model
     )
