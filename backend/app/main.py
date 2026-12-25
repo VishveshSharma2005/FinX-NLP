@@ -1,7 +1,11 @@
 """FinX API entrypoint.
 
-Phase 0 exposes health and configuration-introspection endpoints only. Feature
-routers are mounted in their own phases.
+Mounts the four feature routers -- ``/documents`` (upload and ingest),
+``/chat`` (cited answers over server-sent events), ``/advisor`` (affordability
+and offer comparison) and ``/calculator`` (EMI arithmetic) -- plus ``/health``
+and ``/readyz``. Run with::
+
+    uvicorn app.main:app --app-dir backend --port 8000
 """
 
 from __future__ import annotations
@@ -12,12 +16,18 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import Settings, get_settings
-from app.routers import calculator, chat, documents
+from app.routers import advisor, calculator, chat, documents
 
 logger = logging.getLogger("finx")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    """Build the FastAPI application.
+
+    ``settings`` is used by ``/readyz`` and for logging. The routers resolve
+    their own settings through the ``get_settings`` dependency, so passing a
+    ``Settings`` here does not by itself redirect where they read and write.
+    """
     settings = settings or get_settings()
     logging.basicConfig(level=settings.log_level)
 
@@ -38,6 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(documents.router)
     app.include_router(chat.router)
     app.include_router(calculator.router)
+    app.include_router(advisor.router)
 
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:
