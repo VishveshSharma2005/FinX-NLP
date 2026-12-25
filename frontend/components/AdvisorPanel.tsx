@@ -4,8 +4,8 @@
  * Compare & advise: the borrower's own figures, two to four loan offers, and a
  * personalised verdict on each.
  *
- * The offers are real agreements -- bank agreements shipped with FinX, or
- * anything the borrower has uploaded -- because the costs that separate one
+ * The offers are real agreements -- the synthetic samples shipped with FinX,
+ * or anything the borrower has uploaded -- because the costs that separate one
  * loan from another sit in the schedule of charges, not in the headline rate.
  * The rate itself is typed in: agreements are templates, and the rate a
  * borrower is offered lives in their sanction letter.
@@ -375,7 +375,7 @@ export default function AdvisorPanel({
           </>
         )}
         {others.length > 0 && (
-          <details className="more-figures">
+          <details className="more-figures" open={realBanks.length === 0}>
             <summary>Sample and uploaded agreements ({others.length})</summary>
             <div className="library">
               {others.map(libraryButton)}

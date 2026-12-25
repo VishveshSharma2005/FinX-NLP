@@ -163,6 +163,12 @@ Then upload `home_loan_agreement_A_v2.docx`, which is a delta amendment of it, t
 version resolution and embedding reuse. `build_index.py` fills the vector index; the
 document list only fills when files are uploaded through the API or the UI.
 
+**Sample documents.** Every loan document in `corpus/samples/` is synthetic and
+fictional, and each says so in its own text. The lenders (Meridian Housing Finance
+Limited, Meridian Finserv Private Limited), borrowers, properties and account numbers
+are invented. No real customer document is included. `corpus/rbi/` holds public RBI
+circulars, which are real.
+
 **On Windows without GNU make**, `./make.ps1 <target>` wraps the same steps
 (`setup`, `index`, `dev`, `web`, `test`, `lint`). The `Makefile` provides the same
 targets for POSIX.
@@ -324,7 +330,7 @@ per-question scores and possible next steps are in
 backend/app/        application code (see Architecture)
 backend/tests/      pytest suite; eval/ holds the goldset and harness
 corpus/rbi/         public RBI circulars + manifest.json (applicability data)
-corpus/samples/     synthetic agreements, each stating in its text that it is fictional
+corpus/samples/     synthetic, fictional loan documents (see "Sample documents")
 scripts/            build_index, parse_document, check_llm, make_sample_documents
 frontend/           Next.js 15 / React 19 UI
 docs/               HOW_FINX_WORKS.md, a non-technical walkthrough;

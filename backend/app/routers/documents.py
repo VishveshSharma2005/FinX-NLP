@@ -115,7 +115,7 @@ async def ingest_bytes(
 ) -> UploadResponse:
     """Everything an upload does after the bytes arrive.
 
-    Separate from the endpoint so the advisor's sample library ingests a bank
+    Separate from the endpoint so the advisor's sample library ingests a sample
     agreement through exactly the same path a borrower's upload takes.
     """
     if not content:

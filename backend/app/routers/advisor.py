@@ -2,8 +2,10 @@
 
 Endpoints:
 
-* ``GET  /advisor/library`` -- the agreements available to compare: the bank
-  agreements shipped in ``corpus/samples`` and anything already uploaded.
+* ``GET  /advisor/library`` -- the agreements available to compare: the synthetic
+  samples in ``corpus/samples`` and anything already uploaded. Entries whose
+  filename or title names a known lender are flagged ``real_bank_document``;
+  none ship with the repository, so the flag only applies to uploads.
 * ``POST /advisor/library/ingest`` -- read a sample agreement through the same
   pipeline as an upload, so it can be compared and also asked about in chat.
 * ``POST /advisor/assess`` -- the report: affordability against the borrower's
