@@ -14,12 +14,12 @@ help:
 	@echo "web          Run the Next.js frontend"
 	@echo "test         Run the backend test suite"
 	@echo "lint         Ruff check + format check"
-	@echo "seed         Build a demo-ready database (synthetic data only)"
+	@echo "seed         (not implemented yet) Build a demo-ready database"
 	@echo "samples      Generate the synthetic demo documents"
 	@echo "parse        Parse one document: make parse FILE=path/to.pdf"
 	@echo "index        Build the vector index from corpus + samples"
 	@echo "search       Query the index: make search Q=\"lock-in period\""
-	@echo "corpus       Fetch the public RBI corpus into corpus/rbi/"
+	@echo "corpus       (not implemented yet) Fetch the RBI corpus; it is already committed"
 	@echo "compose-up   Full stack via Docker (postgres+pgvector, api, web)"
 
 setup:
@@ -34,7 +34,8 @@ web:
 	cd frontend && npm run dev
 
 test:
-	PYTHONWARNINGS='ignore:builtin type Swig:DeprecationWarning,ignore:builtin type swig:DeprecationWarning' \n		$(PY) -m pytest backend/tests -q
+	PYTHONWARNINGS='ignore:builtin type Swig:DeprecationWarning,ignore:builtin type swig:DeprecationWarning' \
+		$(PY) -m pytest backend/tests -q
 
 lint:
 	$(PY) -m ruff check backend

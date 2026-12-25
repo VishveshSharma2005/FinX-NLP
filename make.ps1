@@ -105,8 +105,8 @@ switch ($Target) {
         Write-Host '  search "<question>"    Query the index, printing scored and cited hits'
         Write-Host "  parse <file>           Parse one document to a clause table"
         Write-Host "  samples                Regenerate the synthetic PDF fixtures"
-        Write-Host "  dev                    Run the API (health endpoints only until Phase 4)"
-        Write-Host "  web                    Run the Next.js frontend (placeholder until Phase 8)"
+        Write-Host "  dev                    Run the API on :8000"
+        Write-Host "  web                    Run the Next.js frontend on :3000"
         Write-Host "  compose-up             Full stack via Docker"
     }
 }
