@@ -27,10 +27,13 @@ export type Citation = {
 };
 
 export type ChatMeta = {
+  /** "advice" when the question was a personal decision rather than about the text. */
+  mode?: "advice";
   document_id: string;
   version: number;
   title: string;
   confidence: number;
+  threshold?: number;
   considered: number;
   provider: string;
   model: string;
@@ -100,6 +103,10 @@ export type ChatHandlers = {
   onFallback?: (fallback: Fallback) => void;
   /** Above the gate, but the regulation that governed this loan is not held. */
   onCoverage?: (gaps: CoverageGap[]) => void;
+  /** A personal decision question: figures, verdict and quoted charges. */
+  onAdvice?: (advice: Advice) => void;
+  /** The model-written summary of that advice, checked against its facts. */
+  onAdviceNarrative?: (narrative: Narrative) => void;
   onError?: (message: string) => void;
   onDone?: () => void;
 };
@@ -116,6 +123,7 @@ export async function askQuestion(
   version: number | null,
   handlers: ChatHandlers,
   signal?: AbortSignal,
+  personal?: PersonalContext,
 ): Promise<void> {
   const response = await fetch(`${API_BASE}/chat`, {
     method: "POST",
@@ -124,6 +132,8 @@ export async function askQuestion(
       question,
       document_id: documentId,
       version: version ?? undefined,
+      profile: personal?.profile,
+      loan: personal?.loan,
     }),
     signal,
   });
@@ -193,6 +203,12 @@ export async function askQuestion(
         case "coverage":
           handlers.onCoverage?.(payload as CoverageGap[]);
           break;
+        case "advice":
+          handlers.onAdvice?.(payload as Advice);
+          break;
+        case "advice_narrative":
+          handlers.onAdviceNarrative?.(payload as Narrative);
+          break;
         case "error":
           handlers.onError?.((payload as { message: string }).message);
           break;
@@ -203,3 +219,194 @@ export async function askQuestion(
     }
   }
 }
+
+// --- Personalised guidance ---------------------------------------------------
+
+/** The borrower's own figures. Every field optional; monthly amounts in rupees. */
+export type BorrowerProfile = {
+  monthly_savings?: number | null;
+  monthly_income?: number | null;
+  monthly_expenses?: number | null;
+  existing_emis?: number;
+  emergency_months?: number | null;
+  emergency_fund?: number | null;
+};
+
+export type RateType = "fixed" | "floating" | "unknown";
+
+/** The loan being weighed, as entered on the dashboard. */
+export type LoanPlan = {
+  principal?: number | null;
+  annual_rate?: number | null;
+  months?: number | null;
+  fees?: number | null;
+  rate_type?: RateType;
+};
+
+export type PersonalContext = { profile: BorrowerProfile; loan: LoanPlan };
+
+export type Tone = "good" | "info" | "warn" | "bad";
+
+export type TermExcerpt = {
+  clause_number: string | null;
+  heading: string | null;
+  page: number;
+  quote: string;
+  headline: string | null;
+};
+
+export type KeyTerm = {
+  key: string;
+  label: string;
+  why: string;
+  found: boolean;
+  headline: string | null;
+  percent: number | null;
+  is_zero: boolean;
+  unilateral: boolean;
+  excerpts: TermExcerpt[];
+};
+
+export type Affordability = {
+  principal: number;
+  annual_rate: number;
+  months: number;
+  fees: number;
+  emi: number;
+  total_interest: number;
+  total_cost: number;
+  savings: number | null;
+  share_of_savings: number | null;
+  left_after_emi: number | null;
+  foir: number | null;
+  stress_rate: number;
+  stress_emi: number;
+  stress_share: number | null;
+  reserve_months: number | null;
+  reserve_basis: string;
+  level: "comfortable" | "manageable" | "stretched" | "unaffordable" | "unknown";
+  verdict: string;
+  points: { tone: Tone; text: string }[];
+  plan: {
+    extra_per_month: number;
+    months_to_close: number;
+    months_saved: number;
+    interest_saved: number;
+  } | null;
+};
+
+export type Flag = { tone: Tone; text: string; term: string | null; source_url: string | null };
+
+export type OptionReport = {
+  label: string;
+  document: {
+    document_id: string;
+    version: number;
+    title: string;
+    filename: string;
+    loan_type: string | null;
+    lender_class: string | null;
+  } | null;
+  rate_type: RateType;
+  fee_source: string;
+  affordability: Affordability;
+  terms: KeyTerm[];
+  exit_cost: { after_months: number; outstanding: number; percent: number; charge: number } | null;
+  flags: Flag[];
+};
+
+export type AdviceReport = {
+  principal: number;
+  months: number;
+  options: OptionReport[];
+  ranking: string[];
+  best: string;
+  best_index: number;
+  verdict: { level: Affordability["level"]; text: string };
+  comparison: string[];
+  guidance: { tone: Tone; text: string }[];
+  facts: string[];
+  disclaimer: string;
+};
+
+export type Narrative = {
+  text: string;
+  stripped: string[];
+  provider: string;
+  error: string | null;
+  facts: string[];
+};
+
+/** What the chat sends for a personal "should I take this loan?" question. */
+export type Advice = {
+  understood: string[];
+  used_saved: string[];
+  missing: string[];
+  report: AdviceReport | null;
+  terms: KeyTerm[];
+  disclaimer: string;
+};
+
+export type LibraryEntry = {
+  filename: string;
+  source: "sample" | "uploaded";
+  lender: string | null;
+  real_bank_document: boolean;
+  size_bytes: number | null;
+  slow: boolean;
+  document_id: string | null;
+  version: number | null;
+  title: string | null;
+  loan_type: string | null;
+};
+
+export type OfferInput = {
+  label?: string | null;
+  document_id?: string | null;
+  version?: number | null;
+  annual_rate: number;
+  fees?: number | null;
+  rate_type: RateType;
+};
+
+export type AssessBody = {
+  principal: number;
+  months: number;
+  profile: BorrowerProfile;
+  options: OfferInput[];
+  question?: string;
+};
+
+async function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!response.ok) {
+    const detail = await response
+      .json()
+      .then((d) =>
+        typeof d.detail === "string" ? d.detail : JSON.stringify(d.detail ?? d),
+      )
+      .catch(() => response.statusText);
+    throw new Error(detail || `The request failed (${response.status})`);
+  }
+  return response.json();
+}
+
+export async function listLibrary(): Promise<LibraryEntry[]> {
+  const response = await fetch(`${API_BASE}/advisor/library`);
+  if (!response.ok) throw new Error(`The library returned ${response.status}`);
+  return response.json();
+}
+
+export const ingestSample = (filename: string) =>
+  postJson<UploadResult>("/advisor/library/ingest", { filename });
+
+export const assessOffers = (body: AssessBody, signal?: AbortSignal) =>
+  postJson<AdviceReport>("/advisor/assess", body, signal);
+
+export const narrateOffers = (body: AssessBody, signal?: AbortSignal) =>
+  postJson<Narrative & { model: string }>("/advisor/narrate", body, signal);

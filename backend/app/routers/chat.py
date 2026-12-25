@@ -18,11 +18,19 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
+from datetime import date
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.advisor.narrate import narrate
+from app.advisor.report import DISCLAIMER, OptionInput, build_report, missing_inputs
+from app.advisor.scenario import Scenario, parse_scenario
+from app.advisor.schemas import LoanIn, ProfileIn
+from app.advisor.terms import extract_terms
 from app.config import Settings, get_settings
 from app.core.corpus import load_manifest
 from app.core.deps import get_embedding_provider, get_llm_provider, get_vector_index
@@ -34,6 +42,7 @@ from app.rag.gate import evaluate
 from app.rag.generate import generate_stream
 from app.rag.retrieve import build_topic_index, retrieve_for_answer
 from app.rag.verify import verify
+from app.risk.affordability import Profile
 from app.routers.documents import get_store
 
 logger = logging.getLogger(__name__)
@@ -68,6 +77,10 @@ class ChatRequest(BaseModel):
     question: str = Field(min_length=3, max_length=2000)
     document_id: str
     version: int | None = None
+    # The borrower's own figures from the dashboard, if they have entered any.
+    # Used only for a personal "should I take this loan?" question.
+    profile: ProfileIn | None = None
+    loan: LoanIn | None = None
 
 
 def _sse(event: str, payload: object) -> str:
@@ -99,6 +112,12 @@ async def chat(
     settings: Settings = Depends(get_settings),
     store: DocumentStore = Depends(get_store),
 ) -> StreamingResponse:
+    """Answer one question about one stored document version, as a stream of SSE events.
+
+    Personal "should I take this loan?" questions go to the advisor branch.
+    Everything else is retrieved, gated, and either answered with citations
+    and verified, or given the fallback card.
+    """
     document = (
         store.get(request.document_id, request.version)
         if request.version is not None
@@ -113,6 +132,16 @@ async def chat(
 
     async def stream():
         try:
+            # --- A personal decision, not a question about the text ----------
+            # "Should I take a 10L loan at 10% with 40k savings?" is answered
+            # by arithmetic on the borrower's figures plus the agreement's
+            # quoted charges. Retrieval would only score it below the gate.
+            scenario = parse_scenario(request.question)
+            if scenario.is_advice:
+                async for event in _advise(request, document, scenario, settings, provider):
+                    yield event
+                return
+
             retrieval = await retrieve_for_answer(
                 request.question,
                 index=index,
@@ -247,3 +276,115 @@ async def chat(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+_FLOATING = re.compile(r"\bfloating\b", re.I)
+_FIXED = re.compile(r"\bfixed(?: rate| interest)?\b", re.I)
+
+
+def _merge(scenario: Scenario, request: ChatRequest):
+    """The question's own figures first; the dashboard's fill the gaps."""
+    saved = request.profile or ProfileIn()
+    loan = request.loan or LoanIn()
+    used_saved: list[str] = []
+
+    def pick(said, stored, name):
+        if said is not None:
+            return said
+        if stored is not None:
+            used_saved.append(name)
+        return stored
+
+    def dec(value):
+        return None if value is None else Decimal(str(value))
+
+    principal = pick(scenario.principal, dec(loan.principal), "loan amount")
+    rate = pick(scenario.annual_rate, dec(loan.annual_rate), "interest rate")
+    months = pick(scenario.months, loan.months, "tenure")
+
+    base = saved.to_profile()
+    profile = Profile(
+        monthly_savings=pick(scenario.monthly_savings, base.monthly_savings, "monthly savings"),
+        monthly_income=pick(scenario.monthly_income, base.monthly_income, "monthly income"),
+        monthly_expenses=pick(scenario.monthly_expenses, base.monthly_expenses, "monthly expenses"),
+        existing_emis=scenario.existing_emis
+        if scenario.existing_emis is not None
+        else base.existing_emis,
+        emergency_months=pick(
+            scenario.emergency_months, base.emergency_months, "emergency reserve"
+        ),
+        emergency_fund=pick(scenario.emergency_fund, base.emergency_fund, "emergency fund"),
+    )
+
+    if _FLOATING.search(request.question):
+        rate_type = "floating"
+    elif _FIXED.search(request.question):
+        rate_type = "fixed"
+    else:
+        rate_type = loan.rate_type if loan.rate_type in ("fixed", "floating") else "unknown"
+
+    fees = dec(loan.fees) if request.loan else None
+    return principal, rate, months, profile, rate_type, fees, used_saved
+
+
+async def _advise(request: ChatRequest, document, scenario: Scenario, settings, provider):
+    """Personalised guidance in the chat: figures, quoted charges, then a narrative."""
+    principal, rate, months, profile, rate_type, fees, used_saved = _merge(scenario, request)
+
+    yield _sse(
+        "meta",
+        {
+            "document_id": document.document_id,
+            "version": document.version,
+            "title": document.title,
+            "mode": "advice",
+            "confidence": 0.0,
+            "considered": len(document.clauses),
+            "provider": provider.name,
+            "model": provider.model,
+        },
+    )
+
+    missing = missing_inputs(principal, rate, months, profile)
+    payload: dict = {
+        "understood": scenario.understood,
+        "used_saved": used_saved,
+        "missing": missing,
+        "report": None,
+        "terms": [],
+        "disclaimer": DISCLAIMER,
+    }
+
+    if missing:
+        # No verdict without the figures, but the agreement's charges are
+        # still worth showing: they are part of the answer whatever the
+        # borrower's budget.
+        payload["terms"] = [term.as_dict() for term in extract_terms(document.clauses)]
+        yield _sse("advice", payload)
+        yield _sse("done", {"grounded": True})
+        return
+
+    report = build_report(
+        [OptionInput(document=document, annual_rate=rate, fees=fees, rate_type=rate_type)],
+        principal=principal,
+        months=months,
+        profile=profile,
+        today=date.today(),
+        manifest=manifest(settings),
+    )
+    payload["report"] = report
+    yield _sse("advice", payload)
+    await asyncio.sleep(0)
+
+    result = await narrate(report["facts"], provider=provider, question=request.question)
+    yield _sse(
+        "advice_narrative",
+        {
+            "text": result.text,
+            "stripped": result.stripped,
+            "provider": result.provider,
+            "error": result.error,
+            "facts": report["facts"],
+        },
+    )
+    yield _sse("done", {"grounded": True})

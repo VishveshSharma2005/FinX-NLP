@@ -31,8 +31,11 @@ MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 # Versions of one loan must share a document id, or they are two unrelated
 # uploads and an amendment has nothing to carry forward from. The loan account
 # number is what the documents themselves use to say "these are the same loan".
+# It must contain a digit: without that, "the loan account stands closed" in a
+# blank bank template read as account number "stands".
 _LOAN_ACCOUNT = re.compile(
-    r"loan (?:account|a/c)(?:\s*no\.?|\s*number)?\s*:?\s*([A-Z0-9][A-Z0-9/\-]{5,40})",
+    r"loan (?:account|a/c)(?:\s*no\.?|\s*number)?\s*:?\s*"
+    r"((?=[A-Z0-9/\-]*\d)[A-Z0-9][A-Z0-9/\-]{5,40})",
     re.I,
 )
 
@@ -44,6 +47,7 @@ def _store(path: str) -> DocumentStore:
 
 
 def get_store(settings: Settings = Depends(get_settings)) -> DocumentStore:
+    """The document store, kept in the same SQLite file as the local index."""
     return _store(str(settings.local_index_path))
 
 
@@ -86,13 +90,40 @@ async def upload(
     settings: Settings = Depends(get_settings),
     store: DocumentStore = Depends(get_store),
 ) -> UploadResponse:
+    """Upload a PDF or .docx and ingest it as the next version of its loan.
+
+    A file identical to a version already held is reported as that version and
+    not re-indexed.
+    """
     content = await file.read()
+    return await ingest_bytes(
+        content,
+        file.filename or "",
+        document_id=document_id,
+        settings=settings,
+        store=store,
+    )
+
+
+async def ingest_bytes(
+    content: bytes,
+    filename: str,
+    *,
+    document_id: str | None,
+    settings: Settings,
+    store: DocumentStore,
+) -> UploadResponse:
+    """Everything an upload does after the bytes arrive.
+
+    Separate from the endpoint so the advisor's sample library ingests a bank
+    agreement through exactly the same path a borrower's upload takes.
+    """
     if not content:
         raise HTTPException(status_code=400, detail="The uploaded file is empty.")
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="File is larger than 20 MB.")
 
-    suffix = Path(file.filename or "upload").suffix.lower()
+    suffix = Path(filename or "upload").suffix.lower()
     if suffix not in MEDIA_TYPES:
         raise HTTPException(
             status_code=415,
@@ -102,7 +133,7 @@ async def upload(
         )
 
     source = ParseSource(
-        content=content, filename=file.filename or f"upload{suffix}", media_type=MEDIA_TYPES[suffix]
+        content=content, filename=filename or f"upload{suffix}", media_type=MEDIA_TYPES[suffix]
     )
     parser = get_parser_for(source, settings)
 
@@ -208,6 +239,7 @@ async def upload(
 
 @router.get("", response_model=list[DocumentSummary])
 def list_documents(store: DocumentStore = Depends(get_store)) -> list[DocumentSummary]:
+    """Every stored document once, described by its most recently uploaded version."""
     seen: dict[str, DocumentSummary] = {}
     for document in store.list_all():
         if document.document_id in seen:
@@ -230,6 +262,7 @@ def clauses(
     version: int | None = None,
     store: DocumentStore = Depends(get_store),
 ) -> dict:
+    """The resolved clauses of one version (latest if ``version`` is omitted)."""
     document = store.get(document_id, version) if version is not None else store.latest(document_id)
     if document is None:
         raise HTTPException(status_code=404, detail="No such document version.")

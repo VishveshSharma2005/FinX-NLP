@@ -60,11 +60,11 @@ DOCX_MEDIA_TYPES = frozenset(
     }
 )
 
-# Word's own marker for an author-inserted page break.
 # Below this many distinct top-level numbers there is no sequence to have a
 # gap in, only stray digits that happen to start a line.
 MIN_NUMBERS_FOR_GAP_CHECK = 5
 
+# Word's own marker for an author-inserted page break.
 _PAGE_BREAK = qn("w:br")
 _BREAK_TYPE = qn("w:type")
 

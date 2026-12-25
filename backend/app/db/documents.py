@@ -57,6 +57,11 @@ class StoredDocument:
 
 
 class DocumentStore:
+    """One row per ``(document_id, version)``: resolved clauses, metadata, summary.
+
+    Writes are serialised by a lock; reads share the connection across threads.
+    """
+
     def __init__(self, path: Path | str) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)

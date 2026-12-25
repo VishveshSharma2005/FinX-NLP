@@ -94,9 +94,9 @@ class RetrievalResult:
         the candidate set. Min-max normalisation was the first implementation
         and it made every query's top hit score about 1.0, including questions
         the corpus cannot answer at all -- the number told you the ranking and
-        nothing about whether anything was found. Measured on the goldset,
-        answerable questions land at 0.74-0.82 here and unanswerable ones at
-        0.66-0.70, which is the separation the evidence gate reads.
+        nothing about whether anything was found. This is the value the
+        evidence gate compares with its threshold; see :mod:`app.rag.gate`
+        for how answerable and unanswerable goldset questions currently score.
         """
         return max((p.dense_score or 0.0 for p in self.passages), default=0.0)
 
@@ -106,6 +106,7 @@ class RetrievalResult:
 
 
 def tokenise(text: str) -> list[str]:
+    """Lower-cased terms for BM25 and duplicate detection; keeps "3.5%" and "1,90,000" whole."""
     return [t for t in _TOKEN.findall(text.lower()) if t not in _STOPWORDS and len(t) > 1]
 
 

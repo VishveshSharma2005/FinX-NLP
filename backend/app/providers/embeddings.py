@@ -1,13 +1,14 @@
 """Embedding providers.
 
-Two implementations behind :class:`app.core.contracts.EmbeddingProvider`. The
-RAG layer imports neither; it receives one through dependency injection, which
-is what keeps a vendor SDK out of retrieval.
+Three implementations behind :class:`app.core.contracts.EmbeddingProvider`:
+``LocalSemanticEmbeddingProvider`` (default), ``HashingEmbeddingProvider``
+(``FINX_EMBEDDING_PROVIDER=fake``) and ``NvidiaEmbeddingProvider``. The RAG
+layer imports none of them; it receives one through dependency injection,
+which is what keeps a vendor SDK out of retrieval.
 
-Three implementations. The default runs a real sentence-embedding model on
-this machine: no API key, no network at query time, and genuinely semantic, so
-"can I foreclose early?" reaches a clause about prepayment that never uses the
-word.
+The default runs a real sentence-embedding model on this machine: no API key,
+no network at query time, and genuinely semantic, so "can I foreclose early?"
+reaches a clause about prepayment that never uses the word.
 
 That last point is why the lexical fallback is not the default. Measured on
 five realistic questions against six clauses of the sample agreement, the

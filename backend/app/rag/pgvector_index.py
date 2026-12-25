@@ -7,9 +7,14 @@ pointing at one -- so versioning behaves the same whichever backend is
 configured, and so does every rule that depends on it.
 
 The differences from the local index are the ones worth having a database for:
-similarity runs in Postgres via the ``<=>`` cosine operator against an ivfflat
-index, and applicability is filtered in SQL rather than in Python, so an
-inapplicable passage is excluded before it is ever scored.
+similarity runs in Postgres via the ``<=>`` cosine-distance operator, and
+applicability is filtered in SQL rather than in Python, so an inapplicable
+passage is excluded before it is ever scored. The schema creates no ANN index
+(ivfflat or HNSW) on the vector column, so search is an exact scan, as in the
+local index.
+
+The ``vector`` column is created with the configured ``FINX_EMBEDDING_DIM``,
+so the embedding provider in use must produce vectors of that size.
 
 Verification status: exercised against a live Postgres only when one is
 reachable. ``tests/test_pgvector_index.py`` runs the full index contract
