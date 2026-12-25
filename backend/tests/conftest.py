@@ -1,6 +1,14 @@
 from __future__ import annotations
 
+import os
+
 import pytest
+
+# The semantic-embedding tests load model weights from the local cache. Without
+# this, fastembed also asks the Hugging Face Hub whether a newer copy exists,
+# which is a network call the suite has no reason to make. Tests that need the
+# weights skip when they are not cached.
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 from app.config import IndexBackend, Settings
 
